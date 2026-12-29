@@ -105,7 +105,9 @@
   /* MINEBOT: the score lives in the canvas strip, so the chassis HUD row is reclaimed for the field */
   .hud{display:none}
   .controls.modepad{gap:10px;flex-wrap:nowrap;justify-content:space-between}
-  .modepad .ctl{font-size:14px;letter-spacing:.5px;min-width:120px;height:46px;padding:0 16px;border-radius:999px}
+  .modepad .ctl{font-size:14px;letter-spacing:.5px;min-width:0;flex:1 1 0;max-width:180px;height:46px;padding:0 10px;border-radius:999px}
+  body.mode-paid #btnHint{display:none !important}
+  @media (orientation:landscape) and (max-height:560px){ .modepad .ctl{flex:0 0 112px !important} #btnHint{position:absolute;left:max(env(safe-area-inset-left),12px);bottom:92px;width:112px} }
   .modepad .ctl.on{background:var(--electric);color:#fff}
   /* ===== ORIENTATION-AWARE PLAY AREA (JS adds body.is-portrait / .is-landscape from the canvas aspect) =====
      LANDSCAPE games are width-bound → the 1400px .wrap already grows them; nothing extra needed.
@@ -1245,6 +1247,149 @@ body:not(.mode-paid) .app .facts{ display:block !important; }
 .fb-hand i{ position:absolute; left:-24px; top:-24px; width:48px; height:48px; box-sizing:border-box; border-radius:50%; border:4px solid var(--fb-amber,#f2a03d); background:rgba(242,160,61,.3); transition:transform .12s, opacity .12s; }
 .fb-hand b{ position:absolute; min-width:58px; box-sizing:border-box; padding:12px 14px; border-radius:12px; background:#fff; color:#1d1722; border:3px solid #1d1722; border-bottom-width:7px; font:700 24px/1 var(--body,system-ui); text-align:center; white-space:nowrap; transition:transform .1s; }
 </style>
+<script id="fb-lang" data-fb-game="minebot">
+/* fb-lang v2 — a game in the player's own language (25 Dec 2026). A player on dreamboat.kr asked for Korean; the Founder:
+   "We need to be careful about how language switches are going to be dealt with", then "is this going to be a scale problem".
+   THE WORDS ARE NOT HERE. They are on our own site, one small file per game and language, fetched only when needed:
+     finnstergram.com/lang/index.json            which languages each game has
+     finnstergram.com/lang/<game>.<lang>.json    its words (made by website/scripts/make-game-langs.py)
+   so a new language, or a better word, is a website update and no game is published again. No file = English.
+   0. ENGLISH COMES FIRST (Founder: "absolutely does not interfere or affect the primary English version"): for a player whose
+      phone is in English, with no link and no earlier choice, this layer ends at once: no list, no download, nothing watched
+      or wrapped. The same for a language the game does not have. check-lang.js compares the two builds dot by dot.
+   1. WHO DECIDES: the player's own choice (remembered) > the link (?lang=ko, this tab only) > the phone's language.
+   2. A switch never reloads: words change in place, the run, score and saved bests are untouched.
+   3. Whoever is offered another language has the list on the page and in How to play, each language in its own words.
+   4. The Paid side is English only: in another language its button is not shown; in Paid mode, or coming back from a
+      wallet, this layer does nothing. No translated money terms, ever.
+   5. Only words change. Numbers are carried over, and no game code is touched: it swaps text after the game writes it.
+   A phrase is looked up with its numbers taken out ("12 squares left" -> "# squares left"); {0} {1} put them back.
+   FB_LANG.missed() lists every English phrase shown with no translation: check-lang.js fails on any.
+   In <head>, applied by apply-lang.js. Never hand-edit a game's copy. */
+(function(){
+  'use strict';
+  var BASE = 'https://finnstergram.com/lang/', ME = document.currentScript, GAME = (ME && ME.getAttribute('data-fb-game')) || '';
+  var D = {}, LANGS = {}, HOME = '';
+  /* names, and words that stay as they are in every language */
+  var KEEP = /^(FINN|BOTS|FINNDOTS|Finndots|FinnBots|Bot #|BOT #|GMT|UTC|English|SUMBOT|RAREBOT|FLAGBOT|TONBOT|SORTBOT|GROUPBOT|@\w+|[★●×⟲ⓘ·•—\s]*)$/;
+  var NUM = /\d[\d,]*(?:\.\d+)?(?:st|nd|rd|th|ST|ND|RD|TH)?\b|\d[\d,]*/g;
+  var KEY = 'fb-lang', lang = 'en', missed = {}, dead = false, q = '';
+  try{ q = location.search || ''; }catch(e){}
+  if(/[?&](phantom_action=|src=browse\b)/.test(q)) dead = true;                  // rule 4: a wallet return is left alone
+  function get(s){ try{ return window[s].getItem(KEY); }catch(e){ return null; } }
+  function put(s, v){ try{ window[s].setItem(KEY, v); }catch(e){} }
+  function ok(v){ return v === 'en' || (v && Object.prototype.hasOwnProperty.call(LANGS, v)) ? v : ''; }
+  var link = (/[?&]lang=([a-z]{2}(?:-[A-Za-z]{2,4})?)(?:&|$)/.exec(q) || [])[1] || '';
+  if(link) put('sessionStorage', link);
+  function first(){                                                               // rule 1, in order
+    var mine = ok(get('localStorage')), tab = ok(link) || ok(get('sessionStorage'));
+    if(mine) return mine; if(tab) return tab;
+    try{ var p = (navigator.languages && navigator.languages[0]) || navigator.language || ''; return ok(p) || ok(p.split('-')[0].toLowerCase()) || 'en'; }catch(e){ return 'en'; }
+  }
+  function paid(){ var p = document.getElementById('modePaid'); return !!p && /\bactive\b/.test(p.className); }
+  function say(raw){                                                              // '' = nothing to change
+    if(raw == null || !/[A-Za-z]/.test(raw)) return '';
+    var t = raw.replace(/\s+/g, ' ').trim(), n = [];
+    var k = t.replace(/\u2019/g, "'").replace(NUM, function(x){ n.push(x.replace(/(st|nd|rd|th)$/i, '')); return '#'; });
+    var v = D[k] || D[k.replace(/'/g, '\u2019')] || '';
+    if(!v){ if(!KEEP.test(k)) missed[t] = 1; return ''; }
+    return v.replace(/\{(\d)\}/g, function(_, i){ return n[i] == null ? '' : n[i]; });
+  }
+  function safe(h){ return h.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/&lt;(\/?)b>/g, '<$1b>'); }          // bold is the only mark-up a word file can carry
+  function pad(raw, v){ return (/^\s/.test(raw) ? ' ' : '') + v + (/\s$/.test(raw) ? ' ' : ''); }
+
+  var done = [], ATTR = ['aria-label', 'title'];                                   // what was changed, so English can come back
+  function skip(el){ return !el || !el.closest || el.closest('title,script,style,noscript,.fb-lang,#walletbar,#paidOverlay,#confirmSheet,#postedSheet,#testBanner,#modePaid'); }
+  function text(n){
+    var el = n.parentNode; if(skip(el)) return;
+    if(n.__fbT === n.nodeValue) return;                                           // our own Korean
+    /* a sentence with bold words inside is one phrase: the whole sentence is swapped */
+    for(var up = el, i = 0; up && i < 2; up = up.parentNode, i++){
+      if(!up.children || !up.children.length || !/^(LI|P|SMALL|SPAN)$/.test(up.tagName) || up.querySelector('[id],button,a')) continue;
+      var had = Object.keys(missed), whole = say(up.textContent);
+      if(whole){ done.push({ el:up, html:up.innerHTML, was:'' }); up.innerHTML = safe(whole); own(up); done[done.length-1].was = up.innerHTML; return; }
+      Object.keys(missed).forEach(function(m){ if(had.indexOf(m) < 0) delete missed[m]; });
+    }
+    var raw = n.nodeValue, v = say(raw);
+    if(v){ v = pad(raw, v); n.nodeValue = v; n.__fbT = v; done.push({ node:n, en:raw, was:v }); }
+  }
+  function own(el){ var w = document.createTreeWalker(el, 4), n; while((n = w.nextNode())) n.__fbT = n.nodeValue; }
+  function attrs(el){ if(skip(el)) return; ATTR.forEach(function(a){ var raw = el.getAttribute && el.getAttribute(a), v = raw && !(el.__fbA && el.__fbA[a] === raw) && say(raw);
+    if(v && v !== raw){ (el.__fbA = el.__fbA || {})[a] = v; el.setAttribute(a, v); done.push({ el:el, attr:a, en:raw, was:v }); } }); }
+  function walk(root){
+    if(lang === 'en') return;
+    if(root.nodeType === 3) return text(root);
+    if(root.nodeType !== 1 && root.nodeType !== 9) return;
+    var w = document.createTreeWalker(root, 4), n, all = [], els; while((n = w.nextNode())) all.push(n);
+    all.forEach(function(x){ if(x.isConnected) text(x); });
+    if(root.nodeType === 1) attrs(root);
+    els = root.querySelectorAll('[aria-label],[title]'); for(var i = 0; i < els.length; i++) attrs(els[i]);
+  }
+  var eye = new MutationObserver(function(ms){ if(lang === 'en') return;
+    ms.forEach(function(m){
+      if(m.type === 'characterData') return text(m.target);
+      if(m.type === 'attributes') return attrs(m.target);
+      for(var i = 0; i < m.addedNodes.length; i++) if(m.addedNodes[i].isConnected) walk(m.addedNodes[i]);
+    }); });
+  function back(){                                                                // English again: only where our Korean still stands
+    done.reverse().forEach(function(c){
+      if(c.node){ if(c.node.nodeValue === c.was) c.node.nodeValue = c.en; c.node.__fbT = null; }
+      else if(c.attr){ if(c.el.getAttribute(c.attr) === c.was) c.el.setAttribute(c.attr, c.en); if(c.el.__fbA) c.el.__fbA[c.attr] = null; }
+      else if(c.el.innerHTML === c.was) c.el.innerHTML = c.html;
+    }); done = [];
+  }
+  function links(){ var a = document.querySelectorAll('.links a, .lnks a'); for(var i = 0; i < a.length; i++){
+    if(!a[i].__fbH) a[i].__fbH = a[i].href;
+    a[i].href = lang !== 'en' && HOME && /finnstergram\.com\/games\/$/.test(a[i].__fbH) ? 'https://finnstergram.com' + HOME : a[i].__fbH; } }
+  function show(v){                                                               // v's words are here, or v is English
+    if(v === 'en' && lang === 'en') return;                                       // rule 0
+    wake(false); if(lang !== 'en') back();
+    lang = v; var h = document.documentElement, on = v !== 'en';
+    h.lang = on ? v : 'en-GB'; h.classList.toggle('fb-other', on);
+    if(show.t){ document.title = show.t; show.t = ''; }
+    if(on){ if(document.body) walk(document.body); var t = say(document.title); if(t){ show.t = document.title; document.title = t; } }
+    links(); wake(on);
+    [].forEach.call(document.querySelectorAll('.fb-lang'), function(x){ x.value = v; });
+  }
+  function read(u){ return fetch(BASE + u, { credentials:'omit' }).then(function(r){ if(!r.ok) throw 0; return r.json(); }); }
+  var words = {}, want = 'en';
+  function set(v){                                                                // a file that does not come: English stays
+    if(!ok(v) || dead || (v !== 'en' && paid())){ v = 'en'; }
+    want = v;
+    if(v === 'en' || words[v]){ D = words[v] || {}; if(v !== 'en') HOME = LANGS[v].home || ''; if(document.body) show(v); return Promise.resolve(lang); }
+    return read(GAME + '.' + v + '.json').then(function(w){ words[v] = w; return want === v && !paid() ? set(v) : lang; }, function(){ want = lang; show(lang); return lang; });
+  }
+  /* the board is a drawing: the words are swapped as they are drawn, and measured. Only while another language is on */
+  var P = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype, orig = {}, sh = null, sheet = null;
+  function wake(on){
+    if(on === wake.on) return; wake.on = on;
+    if(P) ['fillText', 'strokeText', 'measureText'].forEach(function(f){
+      if(!on){ if(orig[f]) P[f] = orig[f]; return; }
+      var o = orig[f] = P[f]; P[f] = function(){ if(typeof arguments[0] === 'string'){ var v = say(arguments[0]); if(v) arguments[0] = v; } return o.apply(this, arguments); }; });
+    try{ if(on && navigator.share){ sh = navigator.share; navigator.share = function(d){ if(d && d.text){ var v = say(d.text); if(v) d.text = v; } return sh.call(navigator, d); }; } else if(!on && sh){ delete navigator.share; sh = null; } }catch(e){}
+    if(on) eye.observe(document.documentElement, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:ATTR }); else eye.disconnect();
+  }
+  function phone(){ try{ return ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); }catch(e){ return ''; } }
+  function boot(){
+    var codes = Object.keys(LANGS); if(!codes.length) return;
+    if(first() === 'en' && !(ok(link) || ok(get('localStorage')) || ok(get('sessionStorage')) || ok(phone().split('-')[0]))) return;   // nothing this player asked for
+    sheet = document.createElement('style');
+    sheet.textContent = '.fb-lang{min-height:44px;min-width:44px;padding:6px 14px;margin-left:8px;border:2px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:600 14px/1.2 system-ui,sans-serif;cursor:pointer}.fb-lang option{color:#1b1530;background:#fff}html.fb-other #modePaid{display:none!important}html:lang(ko) body{word-break:keep-all}';
+    document.head.appendChild(sheet);
+    [].forEach.call(document.querySelectorAll('.foot .links, .card .lnks'), function(p){
+      var b = document.createElement('select'); b.className = 'fb-lang'; b.setAttribute('aria-label', 'Language');
+      ['en'].concat(codes).forEach(function(c){ var o = document.createElement('option'); o.value = c; o.lang = c; o.textContent = c === 'en' ? 'English' : LANGS[c].name; b.appendChild(o); });
+      b.value = 'en'; b.addEventListener('change', function(){ if(paid()){ b.value = 'en'; return; } put('localStorage', b.value); set(b.value); });
+      p.appendChild(b); });
+    set(first());
+  }
+  if(dead || !GAME) return;
+  if(/^(en\b.*)?$/.test(phone()) && (!link || link === 'en') && !(get('sessionStorage') || '').replace('en', '') && !(get('localStorage') || '').replace('en', '')) return;   // rule 0: English ends here
+  read('index.json').then(function(ix){ LANGS = (ix && ix[GAME]) || {};
+    if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot(); }).catch(function(){});
+  window.FB_LANG = { now:function(){ return lang; }, set:set, missed:function(){ return Object.keys(missed); } };
+})();
+</script>
 </head>
 <body>
   <div class="wrap">
@@ -1287,6 +1432,7 @@ body:not(.mode-paid) .app .facts{ display:block !important; }
 
     <div class="controls modepad" aria-label="Controls">
       <button class="ctl on" id="btnDig" type="button" aria-label="Tap digs a square">⛏ DIG</button>
+      <button class="ctl" id="btnHint" type="button" aria-label="Show me a safe square and why">? HINT</button>
       <button class="ctl" id="btnFlag" type="button" aria-label="Tap plants a flag">⚑ FLAG</button>
     </div>
 
@@ -1394,7 +1540,7 @@ const TRIES = 6000;        // deals searched for a no-guess field before the bes
 
 const RUN = { w:600, h:780, top:64, boardTop:80, boardBot:690 };
 /* the board's cell size and origin for a level (largest cell that fits, capped) */
-function geom(L){ const cell=Math.min(60, Math.floor(560/L.cols), Math.floor((RUN.boardBot-RUN.boardTop)/L.rows));
+function geom(L){ const cell=Math.min(70, Math.floor(560/L.cols), Math.floor((RUN.boardBot-RUN.boardTop)/L.rows));
   return { cell, x0:Math.round((RUN.w-cell*L.cols)/2), y0:RUN.boardTop+Math.round(((RUN.boardBot-RUN.boardTop)-cell*L.rows)/2) }; }
 
 /* the eight squares around each square */
@@ -1481,12 +1627,13 @@ function newRun(){
   return { phase:'play', beat:'', beatT:0, dealt:false, level:0, seed, seeds,
     cols:0, rows:0, mine:null, num:null, st:null, flag:null, start:-1, noGuess:true, fieldLeft:LEVELS[0].ms,
     hits:0, timeMs:0, score:0, opened:0, fields:0, results:[], flash:null, lastOpen:null, msg:'', msgT:0,
-    won:false, lives:1, showAll:false };
+    won:false, lives:1, showAll:false, kind:0, clue:null, clues:0, idleMs:0 };
 }
 /* a field is set when its turn comes (never all five up front) */
 function prepareField(s){
   const L=LEVELS[s.level], p=makeField(s.seeds[s.level], s.level), N=L.cols*L.rows;
   s.cols=L.cols; s.rows=L.rows; s.mine=p.mine; s.num=p.num; s.start=p.start; s.noGuess=p.noGuess;
+  s.clue=null; s.clues=0; s.idleMs=0;
   s.st=new Uint8Array(N); s.flag=new Uint8Array(N); s.fieldLeft=L.ms; s.flash=null; s.lastOpen=null; s.showAll=false;
   flood(s, p.start);                      // MINEBOT opens the starting patch: no points, no guess
   s.dealt=true;
@@ -1502,12 +1649,43 @@ function flood(s, i){ const NB=nbFor(LEVELS[s.level]), stack=[i]; let n=0;
     s.st[j]=1; n++; if (s.num[j]===0) for (const k of NB[j]) if (!s.st[k] && !s.flag[k]) stack.push(k); }
   return n; }
 
+/* ---- WHY A SQUARE IS SAFE (29 Dec 2026), free play only --------------------------
+   0 of 4 players finished: 18 of 40 first digs beside a number hit a mine, and nothing ever said what a number means.
+   nextSure() finds the next square the OPEN numbers prove, never by looking at the mines, and which numbers prove it.
+   A clue shows both. Three a field; on ROOKIE one also comes by itself after a quiet spell. s.easy is set only by a free run. */
+const CLUES = 3, KIND = 3, QUIET_MS = 12000;
+function nextSure(s){ const NB=nbFor(LEVELS[s.level]), cols=s.cols, found=new Set();
+  for (let i=0;i<s.st.length;i++) if (s.st[i]===2) found.add(i);
+  for (let guard=0;guard<400;guard++){ const cons=[]; let more=false;
+    for (let i=0;i<s.st.length;i++) if (s.st[i]===1 && s.num[i]){ let f=0; const u=[]; for (const j of NB[i]){ if (found.has(j)) f++; else if (!s.st[j]) u.push(j); }
+      if (u.length) cons.push({ i, u, n:s.num[i]-f }); }
+    for (const c of cons) if (c.n===0) return { safe:c.u[0], by:[c.i], num:s.num[c.i] };
+    for (const c of cons) if (c.n===c.u.length) for (const j of c.u) if (!found.has(j)){ found.add(j); more=true; }
+    if (more) continue;
+    for (const a of cons) for (const b of cons){ if (a===b || Math.abs(a.i%cols-b.i%cols)>2 || Math.abs(((a.i/cols)|0)-((b.i/cols)|0))>2) continue;
+      const inter=b.u.filter(j=>a.u.includes(j)); if (!inter.length) continue;
+      const bOnly=b.u.filter(j=>!a.u.includes(j)), aOnly=a.u.filter(j=>!b.u.includes(j)), maxI=Math.min(a.n, inter.length), minI=Math.max(0, a.n-aOnly.length);
+      if (bOnly.length && b.n-minI<=0) return { safe:bOnly[0], by:[a.i,b.i], num:0 };
+      if (bOnly.length && b.n-maxI===bOnly.length){ if (maxI===a.n && aOnly.length) return { safe:aOnly[0], by:[a.i,b.i], num:0 };
+        for (const j of bOnly) if (!found.has(j)){ found.add(j); more=true; } } }
+    if (!more) return null; }
+  return null; }
+function giveClue(s, auto){ if (!inField(s) || !s.easy) return { ok:false }; if (s.clue) return { ok:true };
+  if (!auto && s.clues>=CLUES) return { ok:false, err:'No more hints on this field. You can do it!' };
+  const c=nextSure(s); if (!c) return { ok:false }; if (!auto) s.clues++; s.clue=c; s.flag[c.safe]=0;
+  say(s, c.num ? 'This '+c.num+' has found its mine'+(c.num===1?'':'s')+'. Green is safe: dig!' : 'These two numbers prove it. Green is safe: dig!', 9000); return { ok:true }; }
+
 /* ---- PLAYER ACTIONS (the browser half and the gates both call these) ------- */
 /* open square i. A mine costs one of the run's three sparks; the third ends the run. */
 function reveal(s, i){
   if (!inField(s) || i<0 || i>=s.st.length) return { ok:false };
   if (s.st[i]) return { ok:false };
   if (s.flag[i]) return { ok:false, err:'That square is flagged — take the flag off first' };
+  s.idleMs=0;
+  /* the first field is for learning: Bot 2969 stops the first three wrong digs and flags the mine. Free play only */
+  if (s.mine[i] && s.easy && s.level===0 && s.kind<KIND){ s.kind++; s.flag[i]=1; s.saved={ i, t:s.timeMs };
+    say(s, s.kind<KIND ? 'Phew! A mine. Bot 2969 flagged it for you' : 'Phew! Last save. The next mine costs a spark', 4200); return { ok:false, saved:true }; }
+  s.clue=null;
   if (s.mine[i]){
     s.st[i]=2; s.hits++; s.flash={ i, t:s.timeMs };
     if (s.hits>=MAX_HITS){ endField(s, false, 'mines'); return { ok:false, boom:true, over:true }; }
@@ -1565,6 +1743,7 @@ function stepGame(s, dtMs){
     return ev;
   }
   s.fieldLeft -= dtMs;
+  if (s.easy && s.level===0 && !s.clue && (s.idleMs+=dtMs)>=QUIET_MS){ s.idleMs=0; giveClue(s, true); }
   if (s.fieldLeft<=0 && !moreTime(s)){ s.fieldLeft=0; endField(s, false, 'time'); ev.fieldEnd=true; }
   return ev;
 }
@@ -1573,7 +1752,7 @@ function stepGame(s, dtMs){
 const HEADLESS = (typeof document === 'undefined');
 if(HEADLESS){
   module.exports = { CFG, RUN, LEVELS, MAX_HITS, CLEAR_MS, OPEN_PTS, FIELD_PTS, TRIES,
-    newRun, stepGame, reveal, chord, tap, toggleFlag, next, makeField, logicSolve, neighbours, nbFor, geom, safeLeft, flagsUp, rng32 };
+    newRun, stepGame, reveal, nextSure, giveClue, CLUES, KIND, chord, tap, toggleFlag, next, makeField, logicSolve, neighbours, nbFor, geom, safeLeft, flagsUp, rng32 };
 }
 
 /* ======================= DOM / RENDER / INPUT (browser) =================== */
@@ -1703,11 +1882,15 @@ if(!HEADLESS){
     }
     if (s.flash && !reduce){ const a=1-(now-s.flash.t)/700; if (a>0){ const i=s.flash.i, x=G.x0+(i%L.cols)*c, y=G.y0+((i/L.cols)|0)*c;
         ctx.strokeStyle='rgba(255,180,60,'+a+')'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(x+c/2,y+c/2,c*(0.6+1.2*(1-a)),0,7); ctx.stroke(); } }
+    if (s.clue && s.beat===''){ const at=i=>[G.x0+(i%L.cols)*c, G.y0+((i/L.cols)|0)*c], a=reduce?1:0.6+0.4*Math.sin(now/220), [gx,gy]=at(s.clue.safe);
+      ctx.globalAlpha=a; ctx.fillStyle=C.host; ctx.fillRect(gx+2,gy+2,c-4,c-4); ctx.globalAlpha=1; ctx.lineWidth=5; ctx.strokeStyle=C.amber;
+      for (const b of s.clue.by){ const [x,y]=at(b); rr(x+2.5,y+2.5,c-5,c-5,8); ctx.stroke(); } }
+    if (s.saved && !reduce){ const a=1-(now-s.saved.t)/900; if (a>0){ const x=G.x0+(s.saved.i%L.cols)*c, y=G.y0+((s.saved.i/L.cols)|0)*c; heroBot(x-4,y-10-14*a,c+8); } }
     if (ui.keys && ui.cur>=0 && s.beat===''){ const x=G.x0+(ui.cur%L.cols)*c, y=G.y0+((ui.cur/L.cols)|0)*c;
       ctx.strokeStyle=C.cur; ctx.lineWidth=3; ctx.strokeRect(x+1.5,y+1.5,c-3,c-3); }
     /* the line under the board: mines left to find, and the tap mode */
     const left=L.mines-flagsUp(s)-countBooms();
-    ctx.fillStyle=C.muted; ctx.font='600 13px '+F; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+    ctx.fillStyle=C.muted; ctx.font='600 17px '+F; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
     ctx.fillText('MINES LEFT '+Math.max(0,left)+'   ·   '+(ui.flagMode ? 'TAP PLANTS A FLAG' : 'TAP DIGS · HOLD TO FLAG'), RUN.w/2, RUN.boardBot+24);
   }
   function countBooms(){ let n=0; for (let i=0;i<s.st.length;i++) if (s.st[i]===2) n++; return n; }
@@ -1727,8 +1910,8 @@ if(!HEADLESS){
     ctx.fillStyle=C.muted; ctx.fillText(r.cleared ? (r.level<LEVELS.length-1 ? 'Next: '+LEVELS[r.level+1].name+' — a bigger field, more mines' : 'That was the last field!') : 'The run is over', RUN.w/2, y0+132);
     ctx.fillStyle='#fff'; ctx.font='20px '+PX; ctx.fillText((r.cleared && r.level<LEVELS.length-1 ? 'NEXT FIELD IN ' : 'RESULTS IN ')+Math.ceil(Math.max(0,s.beatT)/1000)+'  ·  TAP TO GO ON', RUN.w/2, y0+200); }
   /* the message takes the line under the board — never over the squares */
-  function drawMsg(){ const m=s.msg; ctx.font='600 15px '+F; const w=Math.min(RUN.w-24, ctx.measureText(m).width+28), x=(RUN.w-w)/2, y=RUN.boardBot+5;
-    ctx.fillStyle='#24384d'; rr(x,y,w,30,15); ctx.fill(); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(m, RUN.w/2, y+15, RUN.w-40); }
+  function drawMsg(){ const m=s.msg; ctx.font='700 21px '+F; const w=Math.min(RUN.w-16, ctx.measureText(m).width+36), x=(RUN.w-w)/2, y=RUN.boardBot+1;
+    ctx.fillStyle='#fdf3e7'; rr(x,y,w,38,19); ctx.fill(); ctx.fillStyle=C.ink; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(m, RUN.w/2, y+20, RUN.w-44); }
   function drawLoading(){ ctx.fillStyle=C.bg; ctx.fillRect(0,RUN.top,RUN.w,RUN.h-RUN.top);
     ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='26px '+PX; ctx.fillText('MINEBOT IS BURYING MINES…', RUN.w/2, RUN.h/2); }
   function draw(){ ctx.setTransform(SS,0,0,SS,0,0); drawTop();
@@ -1744,7 +1927,7 @@ if(!HEADLESS){
   function canAct(){ return active && inField(s) && !rulesO.classList.contains('show'); }
   function inBeatNow(){ return active && s.phase==='play' && s.beat==='clear' && !rulesO.classList.contains('show'); }
   function doTap(i){ const r=tap(s, i);
-    if (r.boom) blip(110,0.35); else if (r.cleared || (r.ok && !inField(s))) blip(880,0.3); else if (r.ok) blip(r.chord?700:560, 0.05); else if (r.err) say(s, r.err); }
+    if (r.saved) blip(300,0.15); else if (r.boom) blip(110,0.35); else if (r.cleared || (r.ok && !inField(s))) blip(880,0.3); else if (r.ok) blip(r.chord?700:560, 0.05); else if (r.err) say(s, r.err); }
   function doFlag(i){ const r=toggleFlag(s, i); if (r.ok) blip(r.on?980:420, 0.04); }
   const HOLD_MS=380;
   cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; }
@@ -1773,6 +1956,9 @@ if(!HEADLESS){
   const bd=document.getElementById('btnDig'), bf=document.getElementById('btnFlag');
   if (bd) bd.addEventListener('click', ()=>{ if (inBeatNow()){ next(s); return; } ui.flagMode=false; syncModeBtns(); });
   if (bf) bf.addEventListener('click', ()=>{ if (inBeatNow()){ next(s); return; } ui.flagMode=true; syncModeBtns(); });
+  /* HINT: free play only (hidden in Paid by the page's own style, and refused by giveClue without s.easy) */
+  const bh=document.getElementById('btnHint');
+  if (bh) bh.addEventListener('click', ()=>{ if (inBeatNow()){ next(s); return; } if (!canAct()) return; const r=giveClue(s); if (r.err) say(s, r.err, 3000); else if (r.ok) blip(740,0.08); });
   syncModeBtns();
 
   // ---- engine contract (Paid layer arms/observes a run) ----
@@ -1780,8 +1966,8 @@ if(!HEADLESS){
   function idleForPaid(){ s=freshRun(true); resetUi(); active=false; }
   function resumeFree(){ s=freshRun(); resetUi(); active=true; prevPhase='play'; overO.classList.remove('show'); }
   /* the first move, for the finger that shows it (hand-layer.js): board fractions, null once anything has been played */
-  function hint(){ if (!canAct() || s.level || s.score || s.hits || !s.st) return null; const L=LEVELS[0], g=geom(L), nb=nbFor(L);
-    const i=s.st.findIndex((v,k)=>v!==1 && !s.mine[k] && nb[k].some(j=>s.st[j]===1)); return i<0 ? null : { tap:[[(g.x0+(i%L.cols+.5)*g.cell)/RUN.w, (g.y0+(((i/L.cols)|0)+.5)*g.cell)/RUN.h]] }; }
+  function hint(){ if (!canAct() || s.level || s.score || s.hits || s.kind || !s.st) return null; const L=LEVELS[0], g=geom(L), c=nextSure(s);
+    return c ? { tap:[[(g.x0+(c.safe%L.cols+.5)*g.cell)/RUN.w, (g.y0+(((c.safe/L.cols)|0)+.5)*g.cell)/RUN.h]] } : null; }
   window.MINEBOTEngine = { hint:hint, start:startRun, idle:idleForPaid, resumeFree:resumeFree, state:()=>s };
   function endRun(){ active=false; syncHUD();
     /* opened lets the scanner check the score against the rules (10 a square + each field's bonus) */
